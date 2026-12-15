@@ -9105,6 +9105,35 @@ impl Workspace {
             )
     }
 
+    /// Opens lazydocker in a center tab, standing in for the Docker view of
+    /// VS Code's Container Tools extension. It runs in the project root so it
+    /// picks up the project's compose file.
+    fn open_docker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cwd = self
+            .project
+            .read(cx)
+            .visible_worktrees(cx)
+            .next()
+            .map(|worktree| worktree.read(cx).abs_path().to_path_buf());
+        self.spawn_in_terminal(
+            SpawnInTerminal {
+                id: task::TaskId("lazydocker".into()),
+                full_label: "Docker".into(),
+                label: "Docker".into(),
+                command: Some("lazydocker".into()),
+                command_label: "lazydocker".into(),
+                cwd,
+                reveal_target: task::RevealTarget::Center,
+                // Keeps the shell's "command not found" visible when lazydocker is not installed.
+                show_summary: true,
+                ..SpawnInTerminal::default()
+            },
+            window,
+            cx,
+        )
+        .detach();
+    }
+
     /// Puts the VS Code-style activity bar to the left of the docks and panes.
     fn render_with_activity_bar(&self, workspace: Stateful<Div>, cx: &mut Context<Self>) -> Div {
         let colors = cx.theme().colors();
@@ -9149,6 +9178,16 @@ impl Workspace {
                                             cx,
                                         )
                                     }),
+                            )
+                            .child(
+                                IconButton::new("activity-bar-docker", IconName::Box)
+                                    .icon_size(dock::activity_bar_icon_size())
+                                    .tab_index(0isize)
+                                    .aria_label("Docker")
+                                    .tooltip(Tooltip::text("Docker"))
+                                    .on_click(cx.listener(|workspace, _, window, cx| {
+                                        workspace.open_docker(window, cx);
+                                    })),
                             ),
                     )
                     .child(

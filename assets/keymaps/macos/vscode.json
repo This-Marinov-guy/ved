@@ -26,6 +26,15 @@
       // In VS Code `cmd-k z` is Zen Mode; the word wrap toggle moves to `alt-z`.
       "cmd-k z": "workspace::ToggleCenteredLayout",
       "shift-alt-h": "call_hierarchy::ShowIncomingCalls",
+      "alt-k": "agent::AddSelectionToThread", // Claude Code: Insert @-Mention Reference
+    },
+  },
+  {
+    "context": "AcpThread || AcpThread > Editor",
+    "use_key_equivalents": true,
+    "bindings": {
+      "cmd-alt-up": "agent::ScrollOutputToPreviousMessage", // Claude Code: Go to Previous Prompt (closest analog)
+      "cmd-alt-down": "agent::ScrollOutputToNextMessage", // Claude Code: Go to Next Prompt (closest analog)
     },
   },
   {
@@ -41,6 +50,8 @@
     "bindings": {
       "f5": "debugger::Start", // Start Debugging
       "ctrl-cmd-i": "agent::ToggleFocus", // Open Chat
+      "cmd-escape": "agent::ToggleFocus", // Claude Code: Focus Input / Blur Input
+      "cmd-shift-escape": "agent::NewThread", // Claude Code: Open in New Tab (closest analog: a new thread in the agent panel)
     },
   },
   {

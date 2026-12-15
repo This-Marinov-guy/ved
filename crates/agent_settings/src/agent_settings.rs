@@ -2049,6 +2049,13 @@ mod tests {
         project::DisableAiSettings::register(cx);
         AgentSettings::register(cx);
 
+        // This fork ships the editor layout by default; pin the agent layout this test exercises.
+        SettingsStore::update_global(cx, |store, cx| {
+            store.update_default_settings(cx, |defaults| {
+                PanelLayout::AGENT.write_to(defaults);
+            });
+        });
+
         // Should be Agent with an empty user layout (user hasn't customized).
         let layout = AgentSettings::get_layout(cx);
         let WindowLayout::Agent(Some(user_layout)) = layout else {
@@ -2180,6 +2187,13 @@ mod tests {
             cx.set_global(store);
             project::DisableAiSettings::register(cx);
             AgentSettings::register(cx);
+
+            // This fork ships the editor layout by default; pin the agent layout this test exercises.
+            SettingsStore::update_global(cx, |store, cx| {
+                store.update_default_settings(cx, |defaults| {
+                    PanelLayout::AGENT.write_to(defaults);
+                });
+            });
 
             // User has agent=left (matches preset) and project_panel=left (does not)
             SettingsStore::update_global(cx, |store, cx| {

@@ -28,7 +28,9 @@ use gpui::{
 use itertools::Itertools;
 use language::{Capability, DiagnosticSeverity};
 use parking_lot::Mutex;
-use project::{DirectoryLister, Project, ProjectEntryId, ProjectPath, WorktreeId};
+use project::{
+    DirectoryLister, DisableAiSettings, Project, ProjectEntryId, ProjectPath, WorktreeId,
+};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use settings::{Settings, SettingsStore};
@@ -45,6 +47,7 @@ use std::{
     time::Duration,
 };
 use theme_settings::ThemeSettings;
+use ui::ButtonLike;
 use ui::{
     ContextMenu, ContextMenuEntry, ContextMenuItem, DecoratedIcon, IconButtonShape, IconDecoration,
     IconDecorationKind, Indicator, PopoverMenu, PopoverMenuHandle, Tab, TabBar, TabPosition,
@@ -4336,11 +4339,13 @@ fn default_render_tab_bar_buttons(
         Some(_) => (false, pane.items_len() > 1),
         None => (false, false),
     };
+    let agent_buttons = new_agent_thread_buttons(pane, cx);
     // Ideally we would return a vec of elements here to pass directly to the [TabBar]'s
     // `end_slot`, but due to needing a view here that isn't possible.
     let right_children = h_flex()
         // Instead we need to replicate the spacing from the [TabBar]'s `end_slot` here.
         .gap(DynamicSpacing::Base04.rems(cx))
+        .children(agent_buttons)
         .child(
             PopoverMenu::new("pane-tab-bar-popover-menu")
                 .trigger_with_tooltip(
@@ -4413,6 +4418,49 @@ fn default_render_tab_bar_buttons(
         .into_any_element()
         .into();
     (None, right_children)
+}
+
+/// One button per configured external agent, as VS Code shows its agent
+/// extensions in the editor title bar. Adding an entry to the `agent_servers`
+/// setting adds a button.
+fn new_agent_thread_buttons(pane: &Pane, cx: &App) -> Vec<ButtonLike> {
+    let Some(project) = pane.project.upgrade() else {
+        return Vec::new();
+    };
+    if DisableAiSettings::get_global(cx).disable_ai {
+        return Vec::new();
+    }
+    let store = project.read(cx).agent_server_store().read(cx);
+    store
+        .external_agents()
+        .sorted()
+        .map(|agent_id| {
+            let name = store
+                .agent_display_name(agent_id)
+                .unwrap_or_else(|| agent_id.0.clone());
+            let label = SharedString::from(format!("New {name} Thread"));
+            let icon = match store.agent_icon(agent_id) {
+                Some(icon_path) => Icon::from_external_svg(icon_path),
+                None => Icon::new(IconName::Sparkle),
+            };
+            let action_data = serde_json::json!({ "agent": agent_id.0.as_ref() });
+            ButtonLike::new(SharedString::from(format!("new-thread-{}", agent_id.0)))
+                .child(icon.size(IconSize::Small).color(Color::Muted))
+                .tab_index(0isize)
+                .aria_label(label.clone())
+                .tooltip(Tooltip::text(label))
+                .on_click(move |_, window, cx| {
+                    // The action is defined in `agent_ui`, which depends on this
+                    // crate, so it is built by name.
+                    if let Some(action) = cx
+                        .build_action("agent::NewExternalAgentThread", Some(action_data.clone()))
+                        .log_err()
+                    {
+                        window.dispatch_action(action, cx);
+                    }
+                })
+        })
+        .collect()
 }
 
 impl Focusable for Pane {

@@ -998,6 +998,23 @@ mod tests {
         DockPosition, NotifyWhenAgentWaiting, PlaySoundWhenAgentDone, Settings, SettingsStore,
     };
 
+    // The agent buttons in the tab bar build this action by name, because
+    // `workspace` cannot depend on this crate.
+    #[gpui::test]
+    fn test_new_external_agent_thread_builds_by_name(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let action = cx
+                .build_action(
+                    "agent::NewExternalAgentThread",
+                    Some(serde_json::json!({ "agent": "claude-acp" })),
+                )
+                .unwrap();
+            assert!(action.partial_eq(&NewExternalAgentThread {
+                agent: AgentId::new("claude-acp"),
+            }));
+        });
+    }
+
     #[gpui::test]
     fn test_removed_saved_hosted_default_and_background_model_recovery(cx: &mut TestAppContext) {
         use language_model::{

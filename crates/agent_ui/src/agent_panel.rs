@@ -47,7 +47,7 @@ use crate::terminal_thread_metadata_store::{
 use crate::thread_metadata_store::{ThreadId, ThreadMetadataStore, ThreadMetadataStoreEvent};
 use crate::{
     Agent, AgentInitialContent, AgentThreadSource, ExternalSourcePrompt, NewExternalAgentThread,
-    NewNativeAgentThreadFromSummary,
+    NewNativeAgentThreadFromSummary, NewThreadInTab, agent_thread_item::AgentThreadItem,
 };
 use crate::{
     AgentDiffPane, ConversationView, CopyThreadToClipboard, Follow, LoadThreadFromClipboard,
@@ -515,6 +515,32 @@ pub fn init(cx: &mut App) {
                         panel.update(cx, |panel, cx| panel.open_configuration(window, cx));
                     }
                 })
+                .register_action(|workspace, action: &NewThreadInTab, window, cx| {
+                    let Some(panel) = workspace.panel::<AgentPanel>(cx) else {
+                        return;
+                    };
+                    let item = panel.update(cx, |panel, cx| {
+                        panel.new_thread_tab(action.agent.clone(), window, cx)
+                    });
+                    match item {
+                        Some(item) => {
+                            if !workspace.add_item_to_center(Box::new(item.clone()), window, cx) {
+                                workspace.add_item_to_active_pane(
+                                    Box::new(item),
+                                    None,
+                                    true,
+                                    window,
+                                    cx,
+                                );
+                            }
+                        }
+                        // Without a project there is nothing to run the agent in;
+                        // the panel explains that.
+                        None => {
+                            workspace.focus_panel::<AgentPanel>(window, cx);
+                        }
+                    }
+                })
                 .register_action(|workspace, action: &NewExternalAgentThread, window, cx| {
                     if let Some(panel) = workspace.panel::<AgentPanel>(cx) {
                         workspace.focus_panel::<AgentPanel>(window, cx);
@@ -760,6 +786,22 @@ pub fn init(cx: &mut App) {
                         let Some(selection) = source.read_selection(workspace, true, cx) else {
                             return;
                         };
+
+                        // A thread that is visible in a tab takes the selection
+                        // before the panel does.
+                        let thread_tab = workspace.panes().iter().find_map(|pane| {
+                            pane.read(cx).active_item()?.downcast::<AgentThreadItem>()
+                        });
+                        if let Some(thread_tab) = thread_tab {
+                            window.focus(&thread_tab.focus_handle(cx), cx);
+                            let conversation_view = thread_tab.read(cx).conversation_view().clone();
+                            conversation_view.update(cx, |_, cx| {
+                                cx.defer_in(window, move |conversation_view, window, cx| {
+                                    conversation_view.insert_selection(selection, window, cx);
+                                });
+                            });
+                            return;
+                        }
 
                         if !agent_panel.focus_handle(cx).contains_focused(window, cx) {
                             workspace.toggle_panel_focus::<AgentPanel>(window, cx);
@@ -2060,6 +2102,35 @@ impl AgentPanel {
 
         self.selected_agent = action.agent.clone().into();
         self.activate_new_thread(true, AgentThreadSource::AgentPanel, window, cx);
+    }
+
+    /// Creates a thread that lives in an editor tab instead of in the panel.
+    pub(crate) fn new_thread_tab(
+        &mut self,
+        agent: Option<AgentId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<AgentThreadItem>> {
+        if !self.has_open_project(cx) {
+            return None;
+        }
+        let agent = agent
+            .map(Agent::from)
+            .unwrap_or_else(|| self.selected_agent(cx));
+        let thread = self.create_agent_thread_with_server(
+            agent,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            AgentThreadSource::AgentPanel,
+            window,
+            cx,
+        );
+        let project = self.project.clone();
+        Some(cx.new(|cx| AgentThreadItem::new(thread.conversation_view, project, cx)))
     }
 
     fn set_selected_agent_and_persist(&mut self, agent: Agent, cx: &mut Context<Self>) {
@@ -13021,6 +13092,65 @@ mod tests {
             Some(expected_agent),
             "the selection should be persisted as the global last-used agent"
         );
+    }
+
+    #[gpui::test]
+    async fn test_new_thread_in_tab_opens_center_item(cx: &mut TestAppContext) {
+        init_test(cx);
+        let fs = FakeFs::new(cx.executor());
+        cx.update(|cx| {
+            agent::ThreadStore::init_global(cx);
+            language_model::LanguageModelRegistry::test(cx);
+            <dyn fs::Fs>::set_global(fs.clone(), cx);
+        });
+
+        fs.insert_tree("/project", json!({ "file.txt": "" })).await;
+        let project = Project::test(fs.clone(), [Path::new("/project")], cx).await;
+        let multi_workspace =
+            cx.add_window(|window, cx| MultiWorkspace::test_new(project.clone(), window, cx));
+        let workspace = multi_workspace
+            .read_with(cx, |multi_workspace, _cx| {
+                multi_workspace.workspace().clone()
+            })
+            .unwrap();
+        let cx = &mut VisualTestContext::from_window(multi_workspace.into(), cx);
+
+        let panel = workspace.update_in(cx, |workspace, window, cx| {
+            let panel = cx.new(|cx| AgentPanel::new(workspace, window, cx));
+            workspace.add_panel(panel.clone(), window, cx);
+            panel
+        });
+
+        cx.dispatch_action(NewThreadInTab {
+            agent: Some("my-configured-agent".into()),
+        });
+        cx.run_until_parked();
+
+        let thread_tab = workspace.read_with(cx, |workspace, cx| {
+            workspace
+                .active_pane()
+                .read(cx)
+                .active_item()
+                .and_then(|item| item.downcast::<AgentThreadItem>())
+                .expect("the thread should open as the active center item")
+        });
+        let tab_view = thread_tab.read_with(cx, |tab, _| tab.conversation_view().clone());
+        tab_view.read_with(cx, |view, _| {
+            assert_eq!(
+                *view.agent_key(),
+                Agent::Custom {
+                    id: "my-configured-agent".into(),
+                }
+            );
+        });
+        panel.read_with(cx, |panel, _| {
+            assert!(
+                panel
+                    .active_conversation_view()
+                    .is_none_or(|view| view.entity_id() != tab_view.entity_id()),
+                "the panel should not show the thread that lives in the tab"
+            );
+        });
     }
 
     #[gpui::test]

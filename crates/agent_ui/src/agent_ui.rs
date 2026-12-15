@@ -3,6 +3,7 @@ pub mod agent_connection_store;
 mod agent_diff;
 mod agent_panel;
 mod agent_registry_ui;
+mod agent_thread_item;
 mod completion_provider;
 mod config_options;
 mod context_server_configuration;
@@ -467,6 +468,17 @@ pub struct NewExternalAgentThread {
     /// The agent id to use for the conversation.
     #[serde(deserialize_with = "deserialize_external_agent_id")]
     agent: AgentId,
+}
+
+/// Creates a new conversation thread in an editor tab instead of the agent panel.
+#[derive(Default, Clone, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = agent)]
+#[serde(deny_unknown_fields)]
+pub struct NewThreadInTab {
+    /// The agent id to use for the conversation. Defaults to the agent
+    /// selected in the agent panel.
+    #[serde(default)]
+    agent: Option<AgentId>,
 }
 
 fn deserialize_external_agent_id<'de, D>(deserializer: D) -> Result<AgentId, D::Error>
@@ -1001,17 +1013,20 @@ mod tests {
     // The agent buttons in the tab bar build this action by name, because
     // `workspace` cannot depend on this crate.
     #[gpui::test]
-    fn test_new_external_agent_thread_builds_by_name(cx: &mut TestAppContext) {
+    fn test_new_thread_in_tab_builds_by_name(cx: &mut TestAppContext) {
         cx.update(|cx| {
             let action = cx
                 .build_action(
-                    "agent::NewExternalAgentThread",
+                    "agent::NewThreadInTab",
                     Some(serde_json::json!({ "agent": "claude-acp" })),
                 )
                 .unwrap();
-            assert!(action.partial_eq(&NewExternalAgentThread {
-                agent: AgentId::new("claude-acp"),
+            assert!(action.partial_eq(&NewThreadInTab {
+                agent: Some(AgentId::new("claude-acp")),
             }));
+
+            let action = cx.build_action("agent::NewThreadInTab", None).unwrap();
+            assert!(action.partial_eq(&NewThreadInTab::default()));
         });
     }
 

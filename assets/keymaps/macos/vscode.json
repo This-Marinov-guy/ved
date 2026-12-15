@@ -51,7 +51,7 @@
       "f5": "debugger::Start", // Start Debugging
       "ctrl-cmd-i": "agent::ToggleFocus", // Open Chat
       "cmd-escape": "agent::ToggleFocus", // Claude Code: Focus Input / Blur Input
-      "cmd-shift-escape": "agent::NewThread", // Claude Code: Open in New Tab (closest analog: a new thread in the agent panel)
+      "cmd-shift-escape": "agent::NewThreadInTab", // Claude Code: Open in New Tab
     },
   },
   {

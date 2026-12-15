@@ -4453,7 +4453,7 @@ fn new_agent_thread_buttons(pane: &Pane, cx: &App) -> Vec<ButtonLike> {
                     // The action is defined in `agent_ui`, which depends on this
                     // crate, so it is built by name.
                     if let Some(action) = cx
-                        .build_action("agent::NewExternalAgentThread", Some(action_data.clone()))
+                        .build_action("agent::NewThreadInTab", Some(action_data.clone()))
                         .log_err()
                     {
                         window.dispatch_action(action, cx);

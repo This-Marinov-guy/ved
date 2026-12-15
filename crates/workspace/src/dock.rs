@@ -380,7 +380,12 @@ struct PanelEntry {
 
 pub struct PanelButtons {
     dock: Entity<Dock>,
+    vertical: bool,
     _settings_subscription: Subscription,
+}
+
+pub(crate) fn activity_bar_icon_size() -> IconSize {
+    IconSize::Custom(rems_from_px(20_f32))
 }
 
 pub(crate) const PANEL_SIZE_STATE_KEY: &str = "dock_panel_size";
@@ -1374,8 +1379,15 @@ impl PanelButtons {
         let settings_subscription = cx.observe_global::<SettingsStore>(|_, cx| cx.notify());
         Self {
             dock,
+            vertical: false,
             _settings_subscription: settings_subscription,
         }
+    }
+
+    /// Lays the buttons out as a column, for the activity bar.
+    pub fn vertical(mut self) -> Self {
+        self.vertical = true;
+        self
     }
 }
 
@@ -1385,8 +1397,11 @@ impl Render for PanelButtons {
         let active_index = dock.active_panel_index;
         let is_open = dock.is_open;
         let dock_position = dock.position;
+        let vertical = self.vertical;
+        let active_border = cx.theme().colors().text_accent;
 
         let (menu_anchor, menu_attach) = match dock.position {
+            _ if vertical => (Anchor::TopLeft, Anchor::TopRight),
             DockPosition::Left => (Anchor::BottomLeft, Anchor::TopLeft),
             DockPosition::Bottom | DockPosition::Right => (Anchor::BottomRight, Anchor::TopRight),
         };
@@ -1526,7 +1541,11 @@ impl Render for PanelButtons {
                             // Include active state in element ID to invalidate the cached
                             // tooltip when panel state changes (e.g., via keyboard shortcut)
                             let button = IconButton::new((name, is_active_button as u64), icon)
-                                .icon_size(IconSize::Small)
+                                .icon_size(if vertical {
+                                    activity_bar_icon_size()
+                                } else {
+                                    IconSize::Small
+                                })
                                 .toggle_state(is_active_button)
                                 .tab_index(0isize)
                                 .aria_label(icon_tooltip)
@@ -1543,13 +1562,31 @@ impl Render for PanelButtons {
                                     })
                                 });
 
-                            div().relative().child(button).when_some(
+                            let button = div().relative().child(button).when_some(
                                 icon_label
                                     .clone()
                                     .filter(|_| !is_active_button)
                                     .and_then(|label| label.parse::<usize>().ok()),
                                 |this, count| this.child(CountBadge::new(count)),
-                            )
+                            );
+
+                            // In the activity bar the open panel is marked on the
+                            // bar's left edge, as in VS Code; the right padding
+                            // keeps the icon centered against that 2px border.
+                            div()
+                                .when(vertical, |this| {
+                                    this.w_full()
+                                        .flex()
+                                        .justify_center()
+                                        .pr_0p5()
+                                        .border_l_2()
+                                        .border_color(if is_active_button {
+                                            active_border
+                                        } else {
+                                            gpui::transparent_black()
+                                        })
+                                })
+                                .child(button)
                         }),
                 )
             })
@@ -1560,6 +1597,10 @@ impl Render for PanelButtons {
         }
 
         let has_buttons = !buttons.is_empty();
+
+        if vertical {
+            return v_flex().w_full().gap_3().children(buttons);
+        }
 
         h_flex()
             .gap_1()

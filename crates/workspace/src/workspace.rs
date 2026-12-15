@@ -149,7 +149,7 @@ pub use toolbar::{
     PaneSearchBarCallbacks, Toolbar, ToolbarItemEvent, ToolbarItemLocation, ToolbarItemView,
 };
 pub use ui;
-use ui::{Window, prelude::*};
+use ui::{IconButton, Tooltip, Window, prelude::*};
 use url::Url;
 use util::{
     ResultExt, TryFutureExt,
@@ -1714,6 +1714,7 @@ pub struct Workspace {
     last_active_center_pane: Option<WeakEntity<Pane>>,
     last_active_view_id: Option<proto::ViewId>,
     status_bar: Entity<StatusBar>,
+    left_dock_buttons: Entity<PanelButtons>,
     pub(crate) modal_layer: Entity<ModalLayer>,
     toast_layer: Entity<ToastLayer>,
     titlebar_item: Option<AnyView>,
@@ -2107,7 +2108,7 @@ impl Workspace {
         let left_dock = Dock::new(DockPosition::Left, modal_layer.clone(), window, cx);
         let bottom_dock = Dock::new(DockPosition::Bottom, modal_layer.clone(), window, cx);
         let right_dock = Dock::new(DockPosition::Right, modal_layer.clone(), window, cx);
-        let left_dock_buttons = cx.new(|cx| PanelButtons::new(left_dock.clone(), cx));
+        let left_dock_buttons = cx.new(|cx| PanelButtons::new(left_dock.clone(), cx).vertical());
         let bottom_dock_buttons = cx.new(|cx| PanelButtons::new(bottom_dock.clone(), cx));
         let right_dock_buttons = cx.new(|cx| PanelButtons::new(right_dock.clone(), cx));
         let multi_workspace = window
@@ -2116,7 +2117,6 @@ impl Workspace {
             .map(|mw| mw.downgrade());
         let status_bar = cx.new(|cx| {
             let mut status_bar = StatusBar::new(&center_pane, multi_workspace.clone(), window, cx);
-            status_bar.add_left_item(left_dock_buttons, window, cx);
             status_bar.add_right_item(right_dock_buttons, window, cx);
             status_bar.add_right_item(bottom_dock_buttons, window, cx);
             status_bar
@@ -2232,6 +2232,7 @@ impl Workspace {
             last_active_center_pane: Some(center_pane.downgrade()),
             last_active_view_id: None,
             status_bar,
+            left_dock_buttons,
             modal_layer,
             toast_layer,
             titlebar_item: None,
@@ -9104,6 +9105,68 @@ impl Workspace {
             )
     }
 
+    /// Puts the VS Code-style activity bar to the left of the docks and panes.
+    fn render_with_activity_bar(&self, workspace: Stateful<Div>, cx: &mut Context<Self>) -> Div {
+        let colors = cx.theme().colors();
+        div()
+            .flex()
+            .flex_1()
+            .w_full()
+            .overflow_hidden()
+            .child(
+                v_flex()
+                    .flex_none()
+                    // VS Code's activity bar width.
+                    .w(px(48.))
+                    .py_2()
+                    .justify_between()
+                    .items_center()
+                    .bg(colors.title_bar_background)
+                    .border_1()
+                    .border_l_0()
+                    .border_color(colors.border)
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .gap_3()
+                            .items_center()
+                            .child(self.left_dock_buttons.clone())
+                            .child(
+                                IconButton::new("activity-bar-search", IconName::MagnifyingGlass)
+                                    .icon_size(dock::activity_bar_icon_size())
+                                    .tab_index(0isize)
+                                    .aria_label("Search")
+                                    .tooltip(|_window, cx| {
+                                        Tooltip::for_action(
+                                            "Search",
+                                            &pane::DeploySearch::default(),
+                                            cx,
+                                        )
+                                    })
+                                    .on_click(|_, window, cx| {
+                                        window.dispatch_action(
+                                            pane::DeploySearch::default().boxed_clone(),
+                                            cx,
+                                        )
+                                    }),
+                            ),
+                    )
+                    .child(
+                        IconButton::new("activity-bar-settings", IconName::Settings)
+                            .icon_size(dock::activity_bar_icon_size())
+                            .tab_index(0isize)
+                            .aria_label("Settings")
+                            .tooltip(|_window, cx| {
+                                Tooltip::for_action("Settings", &zed_actions::OpenSettings, cx)
+                            })
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(zed_actions::OpenSettings.boxed_clone(), cx)
+                            }),
+                    ),
+            )
+            .child(workspace)
+    }
+
     fn render_dock(
         &self,
         position: DockPosition,
@@ -10802,7 +10865,8 @@ impl Render for Workspace {
                                     }
                                 })
                             }))
-                            .children(self.render_notifications(window, cx)),
+                            .children(self.render_notifications(window, cx))
+                            .map(|workspace| self.render_with_activity_bar(workspace, cx)),
                     )
                     .when(self.status_bar_visible(cx), |parent| {
                         parent.child(self.status_bar.clone())
@@ -17389,6 +17453,9 @@ mod tests {
 
             let center_column_count = workspace.center.full_height_column_count();
             assert_eq!(center_column_count, 2);
+
+            // Layout has reset the bounds to the window width minus the activity bar.
+            workspace.bounds.size.width = px(1920.);
 
             let dock = workspace.right_dock().read(cx);
             assert_eq!(workspace.dock_size(&dock, window, cx).unwrap(), px(640.));
